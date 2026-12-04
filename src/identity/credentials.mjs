@@ -1,5 +1,6 @@
 import { checkSignature, publicIdentity } from '../trust/signatures.mjs';
-import { code, expect, fields, random, text, utc } from '../trust/values.mjs';
+import { canonical, code, expect, fields, one, ordered, random, text, utc } from '../trust/values.mjs';
+import { canonicalPerson } from './lineage.mjs';
 import { personBy, role } from './roster.mjs';
 
 export function credentialBy(db, id) {
@@ -10,6 +11,7 @@ export function credentialBy(db, id) {
 
 export function usableCredential(db, person, id, at) {
   const entry = credentialBy(db, id);
+  expect(canonicalPerson(db, person.id).id === person.id, 'identity_merged', '教学身份已并入另一身份');
   expect(entry.person === person.id && entry.epoch === person.epoch && entry.revoked === null &&
     entry.starts <= at && at < entry.ends, 'credential_scope', '凭据当前不适用于该身份');
   return entry;

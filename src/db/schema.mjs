@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS seats (
 ) STRICT;
 CREATE TABLE IF NOT EXISTS people (
   id TEXT PRIMARY KEY, label TEXT NOT NULL, enrolled_by TEXT NOT NULL REFERENCES staff,
-  epoch INTEGER NOT NULL DEFAULT 1, suspended INTEGER, reason TEXT
+  epoch INTEGER NOT NULL DEFAULT 1, suspended INTEGER, reason TEXT,
+  merged_into TEXT REFERENCES people, merged INTEGER
 ) STRICT;
 CREATE TABLE IF NOT EXISTS memberships (
   person TEXT NOT NULL REFERENCES people, room TEXT NOT NULL REFERENCES rooms,
@@ -46,6 +47,14 @@ CREATE TABLE IF NOT EXISTS sessions (
   counter INTEGER NOT NULL DEFAULT 0, ended INTEGER, reason TEXT
 ) STRICT;
 CREATE INDEX IF NOT EXISTS in_room ON sessions(room,seat,person,expires) WHERE ended IS NULL;
+CREATE TABLE IF NOT EXISTS merges (
+  id TEXT PRIMARY KEY, survivor TEXT NOT NULL REFERENCES people, absorbed TEXT NOT NULL REFERENCES people,
+  opener TEXT NOT NULL REFERENCES staff, opened INTEGER NOT NULL, expires INTEGER NOT NULL,
+  rooms TEXT NOT NULL, note TEXT NOT NULL, nonce TEXT NOT NULL UNIQUE,
+  survivor_credential TEXT NOT NULL REFERENCES credentials, absorbed_credential TEXT NOT NULL REFERENCES credentials,
+  survivor_proof TEXT, absorbed_proof TEXT,
+  confirmed_by TEXT REFERENCES staff, confirmed INTEGER, ended INTEGER, reason TEXT
+) STRICT;
 CREATE TABLE IF NOT EXISTS recoveries (
   id TEXT PRIMARY KEY, person TEXT NOT NULL REFERENCES people, epoch INTEGER NOT NULL,
   opener TEXT NOT NULL REFERENCES staff, opened INTEGER NOT NULL, expires INTEGER NOT NULL,
@@ -58,6 +67,8 @@ CREATE TABLE IF NOT EXISTS declarations (
   previous TEXT REFERENCES declarations, material TEXT NOT NULL, assistance TEXT NOT NULL,
   author_signature TEXT NOT NULL, counter INTEGER NOT NULL, submitted INTEGER NOT NULL,
   reviewer TEXT REFERENCES staff, decision TEXT, decided INTEGER, note TEXT,
+  adopted_merge TEXT REFERENCES merges, adopted_person TEXT REFERENCES people, adopted_epoch INTEGER,
+  adopted_by TEXT REFERENCES staff, adopted_at INTEGER, retained_by TEXT REFERENCES staff, retained_at INTEGER,
   UNIQUE(person,room,topic,revision)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS certificates (
@@ -82,7 +93,7 @@ CREATE TABLE IF NOT EXISTS exhibit_desks (
 ) STRICT;
 CREATE TABLE IF NOT EXISTS exhibit_arrivals (
   id TEXT PRIMARY KEY, exhibit TEXT NOT NULL REFERENCES exhibits, desk TEXT NOT NULL,
-  certificate TEXT NOT NULL REFERENCES certificates, alias TEXT NOT NULL,
+  certificate TEXT NOT NULL REFERENCES certificates, holder TEXT NOT NULL REFERENCES people, alias TEXT NOT NULL,
   verifier TEXT NOT NULL REFERENCES staff, checked INTEGER NOT NULL,
   UNIQUE(exhibit,alias), FOREIGN KEY(exhibit,desk) REFERENCES exhibit_desks(exhibit,desk)
 ) STRICT;

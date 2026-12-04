@@ -1,12 +1,13 @@
 import { createHmac } from 'node:crypto';
 import { sessionBy } from '../ceremony/sessions.mjs';
-import { activeMember, personBy, roomRole } from '../identity/roster.mjs';
+import { activeMember, personAny, roomRole } from '../identity/roster.mjs';
 import { checkSignature, signBody } from '../trust/signatures.mjs';
 import { canonical, code, expect, fields, hash, one, sha, text, utc } from '../trust/values.mjs';
 import { declarationBy } from './declarations.mjs';
 
 const audiences = ['classroom', 'showcase'];
 
+// 别名按最初登记的实际身份计算；合并后同一课次、同一用途沿用原别名，历史签到仍可核对。
 function pseudonym(db, statement, audience) {
   const { secret, site } = db.get('SELECT secret,site FROM settings WHERE singleton=1');
   return createHmac('sha256', Buffer.from(secret, 'hex'))
@@ -24,11 +25,17 @@ export function issueCertificate(db, ctx, raw) {
   const item = declarationBy(db, raw.declaration);
   roomRole(db, ctx.actor, item.room, ['reviewer']);
   expect(item.decision === 'accept' && item.reviewer === ctx.actor, 'issuance_approval', '仅原审核员可签发通过的声明');
-  const who = activeMember(db, item.person, item.room);
   const session = sessionBy(db, item.session);
-  expect(who.epoch === session.epoch, 'issuance_epoch', '原身份代次已不能签发');
-  const current = db.get('SELECT MAX(revision) AS revision FROM declarations WHERE person=? AND room=? AND topic=?',
-    item.person, item.room, item.topic);
+  const owner = item.adopted_person ?? item.person;
+  if (item.adopted_person) {
+    const holder = activeMember(db, owner, item.room);
+    expect(holder.epoch === item.adopted_epoch, 'issuance_epoch', '合并后现行身份代次已经变更');
+  } else {
+    const holder = activeMember(db, owner, item.room);
+    expect(holder.epoch === session.epoch, 'issuance_epoch', '原身份代次已不能签发');
+  }
+  const current = db.get('SELECT MAX(revision) AS revision FROM declarations WHERE room=? AND topic=? ' +
+    'AND (person=? OR adopted_person=?)', item.room, item.topic, owner, owner);
   expect(current.revision === item.revision && !db.get('SELECT id FROM certificates WHERE declaration=?', item.id),
     'issuance_revision', '声明已签发或存在更新版本');
   const audience = one(raw.audience, audiences);
@@ -51,13 +58,17 @@ export function currentState(db, entry, at) {
   if (at >= entry.expires) return 'expired';
   const statement = declarationBy(db, entry.declaration);
   const session = sessionBy(db, statement.session);
-  const who = personBy(db, statement.person);
-  if (who.suspended !== null || who.epoch !== session.epoch) return 'identity-changed';
-  const membership = db.get('SELECT removed FROM memberships WHERE person=? AND room=?', statement.person, statement.room);
+  const owner = statement.adopted_person ?? statement.person;
+  const who = personAny(db, owner);
+  if (who.suspended !== null) return 'identity-changed';
+  if (statement.adopted_person) {
+    if (who.epoch !== statement.adopted_epoch) return 'identity-changed';
+  } else if (who.epoch !== session.epoch) return 'identity-changed';
+  const membership = db.get('SELECT removed FROM memberships WHERE person=? AND room=?', owner, statement.room);
   if (!membership || membership.removed !== null) return 'membership-ended';
-  const later = db.get("SELECT id FROM declarations WHERE person=? AND room=? AND topic=? AND revision>? AND decision='accept'",
-    statement.person, statement.room, statement.topic, statement.revision);
-  return later ? 'superseded' : 'current';
+  const later = db.all("SELECT d.id FROM declarations d WHERE d.room=? AND d.topic=? AND d.revision>? AND d.decision='accept' " +
+    "AND (d.person=? OR d.adopted_person=?)", statement.room, statement.topic, statement.revision, owner, owner);
+  return later.length ? 'superseded' : 'current';
 }
 
 export function checkCertificate(db, actor, presented, audience, at) {

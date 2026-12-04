@@ -62,3 +62,15 @@ export function review(put, item, at, actor = 'reviewer', decision = 'accept') {
 export function issue(put, item, seconds, audience = 'showcase', actor = 'reviewer') {
   return put('issue-' + item.id, actor, seconds, { kind: 'issue', declaration: item.id, audience, ends: at(2000) });
 }
+
+export function mergeRequest(put, id, seconds, survivor, absorbed, rooms, options = {}) {
+  return put(id, 'registry', seconds, { kind: 'merge', survivor: survivor.id, absorbed: absorbed.id,
+    rooms, note: options.note ?? '重复身份待独立核准', ...(options.expires ? { expires: options.expires } : {}) });
+}
+
+export function mergeProof(put, id, who, request, site, seconds) {
+  return put(id, who.id, seconds, { kind: 'merge-proof', merge: request.merge,
+    signature: signBody(who.key.privateKey, 'merge', { site, merge: request.merge, survivor: request.survivor,
+      absorbed: request.absorbed, rooms: request.rooms, nonce: request.nonce, expires: request.expires,
+      action: 'merge', credential: who.credential, person: who.id, epoch: who.epoch ?? 1 }) });
+}

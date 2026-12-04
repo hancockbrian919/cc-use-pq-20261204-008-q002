@@ -1,4 +1,4 @@
-import { roomBy, roomRole, personBy, role } from '../identity/roster.mjs';
+import { roomBy, roomRole, personAny, personBy, role } from '../identity/roster.mjs';
 import { certificateBy, checkCertificate, currentState } from '../work/certificates.mjs';
 import { declarationBy } from '../work/declarations.mjs';
 import { sessionBy } from '../ceremony/sessions.mjs';
@@ -29,10 +29,14 @@ export function roomView(db, ctx, args) {
 
 export function personView(db, ctx, args) {
   fields(args, ['person']);
-  const person = personBy(db, args.person);
+  const person = personAny(db, args.person);
   role(db, ctx.actor, ['audit', 'registrar', 'guardian']);
+  const merge = db.get('SELECT id,survivor,absorbed,confirmed FROM merges WHERE confirmed IS NOT NULL ' +
+    'AND (survivor=? OR absorbed=?) ORDER BY confirmed,id DESC LIMIT 1', person.id, person.id);
   return {
     person: person.id, label: person.label, epoch: person.epoch, suspended: person.suspended,
+    mergedInto: person.merged_into, merged: person.merged,
+    merge: merge ? { id: merge.id, survivor: merge.survivor, absorbed: merge.absorbed, confirmed: merge.confirmed } : null,
     credentials: db.all('SELECT id,epoch,fingerprint,starts,ends,revoked FROM credentials WHERE person=? ORDER BY epoch,id', person.id),
     memberships: db.all('SELECT room,admitted,removed FROM memberships WHERE person=? ORDER BY room', person.id),
     recoveries: db.all('SELECT id,epoch,opened,expires,ended,confirmed_by,reason FROM recoveries WHERE person=? ORDER BY opened,id', person.id),
@@ -72,9 +76,13 @@ export function declarationProof(db, ctx, args) {
     action, request: item.id, session: session.id, person: item.person, room: item.room,
     epoch: session.epoch, counter: item.counter,
   }, item.author_signature);
+  const merge = db.get('SELECT id,survivor,absorbed,confirmed FROM merges WHERE confirmed IS NOT NULL ' +
+    'AND (survivor=? OR absorbed=?) ORDER BY confirmed,id DESC LIMIT 1', item.person, item.person);
   return { declaration: item.id, challenge, session: session.id, witness: session.witness, reviewer: item.reviewer,
     decision: item.decision, room: item.room, material: item.material, credential: key.id,
-    confirmedAt: session.opened, submitted: item.submitted, proofValid: true, epoch: session.epoch };
+    confirmedAt: session.opened, submitted: item.submitted, proofValid: true, epoch: session.epoch,
+    person: item.person, currentHolder: item.adopted_person ?? item.person,
+    mergedAt: merge?.confirmed ?? null };
 }
 
 export function verifyView(db, ctx, args) {
@@ -104,8 +112,9 @@ export function studentView(db, ctx, args) {
   const after = args.after === undefined ? '' : code(args.after);
   const limit = integer(args.limit ?? 25, 1, 60);
   const rows = db.all('SELECT d.id,d.topic,d.revision,d.material,d.assistance,d.decision,c.id AS certificate ' +
-    'FROM declarations d LEFT JOIN certificates c ON c.declaration=d.id WHERE d.person=? AND d.room=? AND d.id>? ORDER BY d.id LIMIT ?',
-  person.id, room.id, after, limit + 1);
+    'FROM declarations d LEFT JOIN certificates c ON c.declaration=d.id ' +
+    'WHERE (d.person=? OR d.adopted_person=?) AND d.room=? AND d.id>? ORDER BY d.id LIMIT ?',
+  person.id, person.id, room.id, after, limit + 1);
   const items = rows.slice(0, limit).map((row) => ({
     ...row, certificateStatus: row.certificate ? currentState(db, certificateBy(db, row.certificate), ctx.at) : null,
   }));

@@ -36,6 +36,8 @@ export function startChallenge(db, ctx, raw) {
   const room = liveRoom(db, raw.room, ctx.at);
   roomRole(db, ctx.actor, room.id, ['witness']);
   const person = activeMember(db, raw.person, room.id);
+  expect(!db.get('SELECT id FROM merges WHERE (survivor=? OR absorbed=?) AND ended IS NULL AND expires>? LIMIT 1',
+    person.id, person.id, ctx.at), 'merge_pending', '合并审核期间不能开启新的现场挑战');
   const seat = seatBy(db, raw.seat);
   expect(seat.room === room.id && seat.disabled === null, 'seat_scope', '工位不属于可用课堂');
   const credential = usableCredential(db, person, raw.credential, ctx.at);

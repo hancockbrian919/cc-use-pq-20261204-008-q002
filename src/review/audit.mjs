@@ -35,6 +35,13 @@ function discrepancy(db) {
       'AND (h.reviewer IS NULL OR h.decided<h.opened OR h.reviewer=h.proposer OR h.opened<h.hindered)'],
     ['receipt-scope', 'SELECT v.id AS id FROM verifications v JOIN certificates c ON c.id=v.certificate ' +
       'WHERE v.audience<>c.audience OR v.checked<c.issued OR v.checked>=c.expires OR (c.revoked IS NOT NULL AND v.checked>c.revoked)'],
+    ['merge-binding', 'SELECT m.id AS id FROM merges m JOIN people a ON a.id=m.absorbed ' +
+      "WHERE m.confirmed IS NOT NULL AND (a.merged_into<>m.survivor OR a.merged<>m.confirmed " +
+      'OR m.confirmed<m.opened OR m.confirmed_by=m.opener OR m.survivor_proof IS NULL OR m.absorbed_proof IS NULL ' +
+      "OR m.rooms NOT LIKE '[%')"],
+    ['merge-arrival', 'SELECT a.id AS id FROM exhibit_arrivals a JOIN certificates c ON c.id=a.certificate ' +
+      'JOIN declarations d ON d.id=c.declaration WHERE a.holder NOT IN (SELECT id FROM people) OR a.holder<>' +
+      "COALESCE(d.adopted_person,d.person)"],
   ];
   return rules.flatMap(([rule, sql]) => db.all(sql + ' ORDER BY id LIMIT 100').map(({ id }) => ({ id, rule })));
 }

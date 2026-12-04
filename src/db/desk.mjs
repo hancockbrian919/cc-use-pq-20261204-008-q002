@@ -16,12 +16,14 @@ import { identityImpact, reviewInbox, reviewRevision } from '../review/operation
 import { certificateChain, inspectRecovery, seatHistory } from '../review/custody.mjs';
 import { decideSeatCheck, recordSeatCheck, seatRepairView } from '../ceremony/maintenance.mjs';
 import { makeKey } from '../trust/signatures.mjs';
+import { inspectMerge, mergeCancel, mergeConfirm, mergeProof, openMerge, retainVersion } from '../identity/merges.mjs';
 
 const actions = new Map([
   ['room', addRoom], ['person', enroll], ['admit', admit], ['remove-member', removeMember], ['bind', bindCredential],
   ['suspend', suspendPerson], ['recovery-start', recoveryStart], ['recovery-proof', recoveryProof],
   ['recovery-confirm', recoveryConfirm], ['recovery-cancel', recoveryCancel], ['disable-seat', disableSeat], ['close-room', closeRoom],
   ['challenge', startChallenge], ['prove', proveChallenge], ['witness', witnessChallenge], ['cancel-challenge', cancelChallenge],
+  ['merge', openMerge], ['merge-proof', mergeProof], ['merge-retain', retainVersion], ['merge-confirm', mergeConfirm], ['merge-cancel', mergeCancel],
   ['seat-check', recordSeatCheck], ['review-seat-check', decideSeatCheck],
   ['exit', exitSession], ['end', endSession], ['sweep', sweepSeats], ['declare', recordDeclaration], ['review', decideDeclaration], ['issue', issueCertificate],
   ['receipt', receiptCertificate], ['revoke', revokeCertificate],
@@ -30,6 +32,7 @@ const actions = new Map([
 ]);
 const views = new Map([
   ['seat-checks', seatRepairView], ['seat-history', seatHistory], ['certificate-chain', certificateChain], ['recovery-case', inspectRecovery],
+  ['merge-case', inspectMerge],
   ['room', roomView], ['person', personView], ['declaration-proof', declarationProof], ['verify', verifyView],
   ['exhibit', exhibitView], ['edition', editionView], ['review-inbox', reviewInbox],
   ['impact', identityImpact], ['revisions', reviewRevision], ['receipts', receiptView], ['my-declarations', studentView], ['material-index', lookupMaterial], ['audit', audit], ['timeline', timeline],

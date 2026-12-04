@@ -1,4 +1,5 @@
 import { code, expect, fields, integer, one, ordered, text, utc } from '../trust/values.mjs';
+import { canonicalPerson } from './lineage.mjs';
 
 export function staff(db, id) {
   const member = db.get('SELECT * FROM staff WHERE id=?', code(id));
@@ -35,10 +36,19 @@ export function liveRoom(db, id, at) {
 export function personBy(db, id) {
   const entry = db.get('SELECT * FROM people WHERE id=?', code(id));
   expect(entry, 'person', '教学身份未登记');
+  expect(entry.merged_into === null, 'identity_merged', '该教学身份已并入另一身份');
+  return entry;
+}
+
+export function personAny(db, id) {
+  const entry = db.get('SELECT * FROM people WHERE id=?', code(id));
+  expect(entry, 'person', '教学身份未登记');
   return entry;
 }
 
 export function activeMember(db, person, room) {
+  const current = canonicalPerson(db, person);
+  expect(current.id === person, 'identity_merged', '该教学身份已并入另一身份');
   const membership = db.get('SELECT * FROM memberships WHERE person=? AND room=?', person, room);
   expect(membership && membership.removed === null, 'member', '该身份不具备此课堂当前成员资格');
   const entry = personBy(db, person);

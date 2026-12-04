@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { signBody, makeKey } from '../src/trust/signatures.mjs';
-import { at, declaration, issue, presence, review, room, roster, setupIdentity } from './fixture.mjs';
+import { at, declaration, issue, mergeProof, mergeRequest, presence, review, room, roster, signedAct, setupIdentity } from './fixture.mjs';
 
 const cli = fileURLToPath(new URL('../src/main.mjs', import.meta.url));
 const temp = mkdtempSync(join(tmpdir(), 'classroom-desk-'));
@@ -55,10 +55,33 @@ try {
   const historical = view('certificate-chain', { certificate: packet.body.id, material: first.material }, 30);
   assert.equal(historical.proof.proofValid, true);
   assert.equal(historical.status, 'identity-changed');
-  const audit = view('audit', {}, 30);
-  assert.equal(audit.status, 'verified');
+  // 两个登记员分别为同一练习者建档；后来发现确为同一人，走独立审核的合并流程。
+  const twin = setupIdentity(put, 'student-b', 'east', 32);
+  const twinSession = presence(put, twin, 'east-b', 'twin', 34, 'host');
+  const twinPiece = put('twin-piece', twin.id, 37, declaration('twin-piece', twinSession, twin));
+  review(put, twinPiece, 38);
+  const twinPacket = issue(put, twinPiece, 39);
+  const merge = mergeRequest(put, 'merge-request', 40, who, twin, ['east']);
+  mergeProof(put, 'merge-proof-main', { ...who, credential: rebound.credential, key, epoch: isolated.epoch }, merge, init.site, 41);
+  mergeProof(put, 'merge-proof-twin', twin, merge, init.site, 41);
+  const settled = signedAct('settle', twinSession, twin, 2, { kind: 'exit', reason: '合并前本人签退' });
+  put('settle', twin.id, 42, settled);
+  put('close-survivor', 'host', 42, { kind: 'end', session: replacement.session, reason: '合并前现场收尾' });
+  const approved = put('merge-approve', 'guardian', 43, { kind: 'merge-confirm', merge: merge.merge,
+    note: '两份持有证明与课堂范围独立核准' });
+  assert.deepEqual(approved.rooms, ['east']);
+  assert.equal(view('merge-case', { merge: merge.merge }, 44, 'guardian').status, 'confirmed');
+  const oldTwin = run([db, 'submit', 'host', at(44), 'merged-twin'], { kind: 'challenge', person: twin.id,
+    room: 'east', seat: 'east-b', credential: twin.credential }, 1);
+  assert.equal(oldTwin.code, 'identity_merged');
+  const survivorAgain = presence(put, { id: who.id, key, credential: rebound.credential, target: 'east' },
+    'east-a', 'survivor-after-merge', 45);
+  assert.equal(survivorAgain.epoch, isolated.epoch);
+  const mergeAudit = view('audit', {}, 47);
+  assert.equal(mergeAudit.status, 'verified');
   console.log(JSON.stringify({ arrival: signedIn.seatsLeft, closed: isolated.sessions.length, denied: rejected.code,
-    replacementEpoch: replacement.epoch, historical: historical.proof.proofValid, verified: audit.through }));
+    replacementEpoch: replacement.epoch, historical: historical.proof.proofValid, merged: approved.merge,
+    mergedRooms: approved.rooms.length, oldIdentity: oldTwin.code, verified: mergeAudit.through }));
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }

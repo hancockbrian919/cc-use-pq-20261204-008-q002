@@ -1,7 +1,24 @@
 import { liveRoom, roomBy, roomRole } from '../identity/roster.mjs';
+import { canonicalPerson } from '../identity/lineage.mjs';
 import { code, expect, fields, integer, ordered, text, utc } from '../trust/values.mjs';
 import { certificateBy, checkCertificate, currentState } from './certificates.mjs';
 import { declarationBy } from './declarations.mjs';
+
+// 当前身份的到场关系：同一实际身份的别名在合并后归于同一个承继人。
+function holder(db, certificate) {
+  const statement = declarationBy(db, certificate.declaration);
+  return canonicalPerson(db, statement.adopted_person ?? statement.person).id;
+}
+
+// 对外有效出席按课内实际身份去重；历史重复记录仍然保留并可分别核对。
+function arrivalHolders(db, exhibit) {
+  return db.all('SELECT holder FROM exhibit_arrivals WHERE exhibit=?', exhibit)
+    .map((row) => canonicalPerson(db, row.holder).id);
+}
+
+function attended(db, exhibit) {
+  return new Set(arrivalHolders(db, exhibit)).size;
+}
 
 function exhibitBy(db, id) {
   const exhibit = db.get('SELECT * FROM exhibits WHERE id=?', code(id));
@@ -65,12 +82,16 @@ export function exhibitCheckin(db, ctx, raw) {
     'exhibit_desk', '本工位不办理该场次');
   const verified = checkCertificate(db, ctx.actor, raw.certificate, 'showcase', ctx.at);
   expect(verified.current && raw.certificate.body.room === exhibit.room, 'exhibit_certificate', '凭证未获当前场次受理资格');
+  const record = certificateBy(db, verified.id);
+  const who = holder(db, record);
   expect(!db.get('SELECT id FROM exhibit_arrivals WHERE exhibit=? AND alias=?', exhibit.id, verified.alias),
     'exhibit_duplicate', '此课内身份已经到场');
-  const used = db.get('SELECT COUNT(*) AS used FROM exhibit_arrivals WHERE exhibit=?', exhibit.id).used;
+  expect(!arrivalHolders(db, exhibit.id).includes(who),
+    'exhibit_duplicate', '同一承继身份在本场已经到场');
+  const used = attended(db, exhibit.id);
   expect(used < exhibit.capacity, 'exhibit_capacity', '场次已经满员');
-  db.run('INSERT INTO exhibit_arrivals VALUES(?,?,?,?,?,?,?)', ctx.id, exhibit.id, desk,
-    verified.id, verified.alias, ctx.actor, ctx.at);
+  db.run('INSERT INTO exhibit_arrivals VALUES(?,?,?,?,?,?,?,?)', ctx.id, exhibit.id, desk,
+    verified.id, who, verified.alias, ctx.actor, ctx.at);
   return { exhibit: exhibit.id, checkin: ctx.id, desk, alias: verified.alias, seatsLeft: exhibit.capacity - used - 1 };
 }
 
@@ -83,11 +104,13 @@ export function exhibitView(db, ctx, raw) {
   const hits = db.all('SELECT id,desk,certificate,alias,verifier,checked FROM exhibit_arrivals ' +
     'WHERE exhibit=? AND id>? ORDER BY id LIMIT ?', exhibit.id, after, limit + 1);
   const items = hits.slice(0, limit).map((item) => ({
-    ...item, current: currentState(db, certificateBy(db, item.certificate), ctx.at) === 'current',
+    id: item.id, desk: item.desk, certificate: item.certificate, alias: item.alias, verifier: item.verifier,
+    checked: item.checked, current: currentState(db, certificateBy(db, item.certificate), ctx.at) === 'current',
   }));
-  const { used } = db.get('SELECT COUNT(*) AS used FROM exhibit_arrivals WHERE exhibit=?', exhibit.id);
+  const used = attended(db, exhibit.id);
   const room = roomBy(db, exhibit.room);
   return { exhibit: exhibit.id, room: room.id, label: exhibit.label,
     state: room.closed === null ? exhibitStatus(exhibit, ctx.at) : 'closed',
-    capacity: exhibit.capacity, attended: used, items, next: hits.length > limit ? items.at(-1).id : null };
+    capacity: exhibit.capacity, attended: used,
+    items, next: hits.length > limit ? items.at(-1).id : null };
 }
